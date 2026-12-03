@@ -20,8 +20,10 @@ defmodule PPNet.Message.MQTTOTARequest do
   | wire_size  | uint32        | 4           |
   | sum        | binary        | 4 or 32     |
 
-  `sumtype` is `1` for `:crc32` (four-byte big-endian CRC-32/IEEE) and `2` for `:sha256` (32 raw
-  bytes). `codec` is `0` for `:raw` and `1` for `:heatshrink`. `image_size` is the final firmware
+  `sumtype` is `3` for `:crc32` (four-byte big-endian CRC-32/IEEE) and `4` for `:sha256` (32 raw
+  bytes). These codes are deliberately disjoint from HTTP OTA's `0/1/2`, making the two type-12
+  layouts unambiguous even with trailing fields. `codec` is `0` for `:raw` and `1` for
+  `:heatshrink`. `image_size` is the final firmware
   size; `wire_size` is the server-sent stream size. They must match for `:raw`, and both must be
   positive. `version` uses the same integer firmware version as Hello.
 
@@ -39,7 +41,7 @@ defmodule PPNet.Message.MQTTOTARequest do
   alias PPNet.ParseError
 
   @type_code 12
-  @sumtype_codes %{crc32: 1, sha256: 2, cancel: 0xFF}
+  @sumtype_codes %{crc32: 3, sha256: 4, cancel: 0xFF}
   @sumtype_codes_reverse Map.new(@sumtype_codes, fn {key, value} -> {value, key} end)
   @sum_sizes %{crc32: 4, sha256: 32}
   @codec_codes %{raw: 0, heatshrink: 1}
@@ -222,7 +224,7 @@ defmodule PPNet.Message.MQTTOTARequest do
           image_size::unsigned-integer-size(4)-unit(8), wire_size::unsigned-integer-size(4)-unit(8), rest::binary>> =
           payload
       )
-      when sumtype_code in [1, 2] and codec_code in [0, 1] do
+      when sumtype_code in [3, 4] and codec_code in [0, 1] do
     sumtype = @sumtype_codes_reverse[sumtype_code]
     sum_size = @sum_sizes[sumtype]
     codec = @codec_codes_reverse[codec_code]

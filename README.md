@@ -440,7 +440,7 @@ wire representation:
 | id | binary | 16 (UUIDv4) | Identifies the OTA operation |
 | hop | uint8 | 1 | Destination on the internal bus; 0 = board |
 | datetime | uint32 (Unix) | 4 | Request date |
-| sumtype | uint8 | 1 | `1` = `crc32`, `2` = `sha256`, `0xFF` = `cancel` |
+| sumtype | uint8 | 1 | `3` = `crc32`, `4` = `sha256`, `0xFF` = `cancel` |
 | codec | uint8 | 1 | `0` = `raw`, `1` = `heatshrink` |
 | version | uint32 | 4 | Target firmware version, in Hello's packed numeric form |
 | image_size | uint32 | 4 | Final signed image size, positive |
@@ -459,9 +459,11 @@ Its struct has `sumtype: :cancel` and `nil` for those variant-only fields.
 rejects unknown codecs/algorithms, zero sizes, raw size mismatches, and truncated sums with
 `:unknown_format`.
 
-`OTARequest.parse/1` tries the HTTP layout first for backward compatibility and then the MQTT
-layout. `PPNet.parse/1` and chunk reassembly use that dual parser; callers that already know the
-variant may call `MQTTOTARequest.parse/1` directly.
+MQTT `sumtype` codes `3/4` are deliberately disjoint from HTTP codes `0/1/2`; they are the layout
+discriminator. `OTARequest.parse/1` tries HTTP first and then MQTT, so even extended MQTT descriptors
+cannot be accepted as HTTP. `PPNet.parse/1` and chunk reassembly use that dual parser; callers that
+already know the MQTT variant may call `MQTTOTARequest.parse/1` directly. Peers using the earlier
+MQTT `1/2` proposal must update to `3/4`.
 
 #### MQTT stream envelopes
 
@@ -537,10 +539,12 @@ device reports the update applied.
 ## Versioned interoperability and conformance
 
 The eio C implementation originally pinned its byte-for-byte vectors to pp_net 0.3.0. This repository
-now keeps a current-protocol compatibility suite in `test/eio_compatibility_test.exs` while retaining
-the existing backward-compatibility tests for older bodies. The eio suite covers the exact raw CRC-32
-and Heatshrink/SHA-256 OTA descriptors, cancel, dual type-12 parsing and chunk reassembly, the `0x0C`
-Heatshrink + MQTT-OTA Hello bitfield, and nested non-UTF-8 BLE Event payloads.
+now keeps a current-protocol compatibility suite in `test/eio_compatibility_test.exs` while
+retaining the existing backward-compatibility tests for older bodies. The MQTT suite covers exact raw
+CRC-32 and Heatshrink/SHA-256 descriptors, extended-body collision regressions, cancel, dual type-12
+parsing and chunk reassembly. The eio suite also covers the `0x0C` Heatshrink + MQTT-OTA Hello
+bitfield and nested non-UTF-8 BLE Event payloads. MQTT peers must implement the disjoint `3/4`
+sumtype codes.
 
 When changing a wire format, add a vector for the new version and keep the old-version vector unless
 support is intentionally removed. Compare `ppnet_version` as a semantic version, never as a

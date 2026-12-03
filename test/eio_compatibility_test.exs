@@ -10,7 +10,7 @@ defmodule EioCompatibilityTest do
   @id "11220000-0000-0000-0000-000000000000"
   @epoch ~U[1970-01-01 00:00:00Z]
 
-  test "eio raw CRC-32 descriptor has byte-identical pack and dual-type parse" do
+  test "MQTT raw CRC-32 descriptor has byte-identical pack and dual-type parse" do
     message = %MQTTOTARequest{
       id: @id,
       sumtype: :crc32,
@@ -23,7 +23,7 @@ defmodule EioCompatibilityTest do
     }
 
     expected =
-      <<0x11, 0x22, 0::112, 0, 0::32, 1, 0, 12_345::32, 4096::32, 4096::32, 0xA5, 0xA5, 0xA5, 0xA5>>
+      <<0x11, 0x22, 0::112, 0, 0::32, 3, 0, 12_345::32, 4096::32, 4096::32, 0xA5, 0xA5, 0xA5, 0xA5>>
 
     assert byte_size(expected) == 39
     assert MQTTOTARequest.pack(message) == {:ok, expected}
@@ -34,7 +34,7 @@ defmodule EioCompatibilityTest do
     assert %{messages: [^message], errors: []} = PPNet.parse(frame)
   end
 
-  test "eio Heatshrink SHA-256 descriptor has byte-identical pack and dual-type parse" do
+  test "MQTT Heatshrink SHA-256 descriptor has byte-identical pack and dual-type parse" do
     sum = :binary.copy(<<0xA5>>, 32)
 
     message = %MQTTOTARequest{
@@ -49,14 +49,67 @@ defmodule EioCompatibilityTest do
     }
 
     expected =
-      <<0x11, 0x22, 0::112, 0, 0::32, 2, 1, 1::32, 4096::32, 2048::32>> <> sum
+      <<0x11, 0x22, 0::112, 0, 0::32, 4, 1, 1::32, 4096::32, 2048::32>> <> sum
 
     assert byte_size(expected) == 67
     assert MQTTOTARequest.pack(message) == {:ok, expected}
     assert OTARequest.parse(expected) == {:ok, message}
   end
 
-  test "eio cancel descriptor is exactly the routing prefix" do
+  test "extended MQTT descriptors cannot be decoded as HTTP" do
+    crc_message = %MQTTOTARequest{
+      id: @id,
+      sumtype: :crc32,
+      codec: :raw,
+      version: 12_345,
+      image_size: 4096,
+      wire_size: 4096,
+      sum: <<0xA5, 0xA5, 0xA5, 0xA5>>,
+      datetime: @epoch
+    }
+
+    sha_message = %MQTTOTARequest{
+      id: @id,
+      sumtype: :sha256,
+      codec: :heatshrink,
+      version: 1,
+      image_size: 4096,
+      wire_size: 2048,
+      sum: :binary.copy(<<0xA5>>, 32),
+      datetime: @epoch
+    }
+
+    for {message, extension, expected_size} <- [
+          {crc_message, <<0::120, 1::16, "x">>, 57},
+          {sha_message, <<0::152, 1::16, "x">>, 89}
+        ] do
+      {:ok, packed} = MQTTOTARequest.pack(message)
+      extended = packed <> extension
+
+      assert byte_size(extended) == expected_size
+      assert OTARequest.parse(extended) == {:ok, message}
+    end
+  end
+
+  test "HTTP checksums resembling MQTT fields remain HTTP requests" do
+    for {sumtype, sum} <- [
+          {:sha256, <<1, 0::32, 1::32, 2::32, 0::152>>},
+          {:sha512, <<1, 0::32, 1::32, 2::32, 0::408>>}
+        ] do
+      message = %OTARequest{
+        id: @id,
+        sumtype: sumtype,
+        sum: sum,
+        url: "https://example.com/firmware.bin",
+        datetime: @epoch
+      }
+
+      {:ok, packed} = OTARequest.pack(message)
+      assert OTARequest.parse(packed) == {:ok, message}
+    end
+  end
+
+  test "MQTT cancel descriptor is exactly the routing prefix" do
     message = %MQTTOTARequest{id: @id, sumtype: :cancel, datetime: @epoch}
     expected = <<0x11, 0x22, 0::112, 0, 0::32, 0xFF>>
 
@@ -98,7 +151,7 @@ defmodule EioCompatibilityTest do
 
   test "MQTT request parser refuses malformed eio descriptors" do
     valid =
-      <<0x11, 0x22, 0::112, 0, 0::32, 1, 0, 1::32, 4096::32, 4096::32, 0xA5, 0xA5, 0xA5, 0xA5>>
+      <<0x11, 0x22, 0::112, 0, 0::32, 3, 0, 1::32, 4096::32, 4096::32, 0xA5, 0xA5, 0xA5, 0xA5>>
 
     <<prefix::binary-size(22), _codec, rest::binary>> = valid
     unknown_codec = <<prefix::binary, 2, rest::binary>>
@@ -110,7 +163,7 @@ defmodule EioCompatibilityTest do
           binary_part(valid, 0, 21),
           unknown_codec,
           size_mismatch,
-          <<0::176, 3, 0::64>>
+          <<0::176, 5, 0::64>>
         ] do
       assert {:error, %PPNet.ParseError{reason: :unknown_format}} = OTARequest.parse(body)
     end

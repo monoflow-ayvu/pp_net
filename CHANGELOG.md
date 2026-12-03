@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Event.pack/1` accepts nested binary values without requiring UTF-8, allowing raw BLE MAC and
   advertising payloads to be re-encoded
+- MQTT OTA uses `sumtype` codes `3` (CRC-32) and `4` (SHA-256), deliberately disjoint from HTTP OTA
+  codes `0/1/2`, so extended MQTT bodies cannot be misdecoded as HTTP requests; peers must use these
+  updated codes
 
 ## [0.5.0] - 2026-11-24
 

@@ -1216,7 +1216,7 @@ defmodule PPNetTest do
       <<id_hop_and_datetime::binary-size(21), _sumtype, rest::binary>> = packed
 
       assert {:error, %PPNet.ParseError{reason: :unknown_format}} =
-               OTARequest.parse(<<id_hop_and_datetime::binary, 3, rest::binary>>)
+               OTARequest.parse(<<id_hop_and_datetime::binary, 5, rest::binary>>)
     end
   end
 
