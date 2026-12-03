@@ -201,7 +201,7 @@ defmodule PPNet do
   | 9    | `PPNet.Message.ConfigData`          |
   | 10   | `PPNet.Message.ConfigAck`           |
   | 11   | `PPNet.Message.Document`            |
-  | 12   | `PPNet.Message.OTARequest`          |
+  | 12   | `PPNet.Message.OTARequest` / `PPNet.Message.MQTTOTARequest` |
   | 13  | `PPNet.Message.OTAProgress`         |
   | 14   | `PPNet.Message.OTAFinish`           |
   """
@@ -214,6 +214,7 @@ defmodule PPNet do
   alias PPNet.Message.Event
   alias PPNet.Message.Hello
   alias PPNet.Message.Image
+  alias PPNet.Message.MQTTOTARequest
   alias PPNet.Message.OTAFinish
   alias PPNet.Message.OTAProgress
   alias PPNet.Message.OTARequest
@@ -237,6 +238,7 @@ defmodule PPNet do
           | ConfigAck.t()
           | Document.t()
           | OTARequest.t()
+          | MQTTOTARequest.t()
           | OTAProgress.t()
           | OTAFinish.t()
 

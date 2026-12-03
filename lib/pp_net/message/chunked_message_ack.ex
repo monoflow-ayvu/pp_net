@@ -6,7 +6,8 @@ defmodule PPNet.Message.ChunkedMessageAck do
   transfer was received and reassembled successfully — `missing_chunks` is empty.
   `status: :incomplete` signals the receiver is still missing chunks — `missing_chunks`
   lists the `chunk_index` values to retransmit, so the sender can resend only those
-  chunks instead of the whole message.
+  chunks instead of the whole message. `status: :missing_header` asks the sender to resend the
+  `ChunkedMessageHeader`; `missing_chunks` is then empty.
   """
   @behaviour PPNet.Message
 

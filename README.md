@@ -27,7 +27,9 @@ Each message is encoded in two stages before being sent on the wire:
    Build the frame: `type` (1 byte) + `body` (variable). There is no separate checksum field; Reed-Solomon provides integrity.
 
 2. **Reed-Solomon**  
-   The frame is encoded with **Reed-Solomon** (8 parity bytes), allowing up to 4 corrupted bytes in the block to be corrected. Maximum block size is 255 bytes (typical RS limit in GF(2⁸)).
+   The frame is encoded with **Reed-Solomon** over GF(2⁸), polynomial `0x11D`, **first root 0**, and
+   8 parity bytes, allowing up to 4 corrupted bytes in the block to be corrected. Maximum block size
+   is 255 bytes (typical RS limit in GF(2⁸)). A first-root-1/CCSDS variant is not compatible.
 
 3. **COBS**  
    The result is encoded with **COBS** (_Consistent Overhead Byte Stuffing_): the byte `0x00` is reserved as the frame delimiter, and the payload is escaped so it never contains `0x00`. Frames can thus be delimited reliably in a stream.
@@ -53,7 +55,9 @@ All messages share the same logical layout before COBS:
 | type  | uint8  | 1        |
 | body  | binary | variable |
 
-The full block (type + body) is protected by 8 Reed-Solomon parity bytes.
+The full block (type + body) is protected by 8 Reed-Solomon parity bytes. Fixed-width integers in
+binary bodies are **big-endian**. With the default 254-byte encoded frame limit, the largest body is
+243 bytes: type (1) + body + parity (8) + COBS overhead (1) + delimiter (1).
 
 ---
 
@@ -81,9 +85,39 @@ Body: MessagePack array (fields in order).
 | capabilities     | integer bitfield (optional)   |
 | extra            | map (optional)                |
 
-`Hello.capabilities` is a list of atoms in the Elixir API: `:brotli`, `:gzip`, and/or `:heatshrink`. `pack/1` serializes that list as an integer bitfield: Brotli = `0x01` (bit 0), gzip = `0x02` (bit 1), and Heatshrink = `0x04` (bit 2). Receivers ignore unassigned higher bits. An empty list is omitted from the wire, preserving the legacy seven-element body; missing capabilities decode as `[]`.
+`Hello.capabilities` is a list of atoms in the Elixir API. `pack/1` serializes it as an integer
+bitfield; receivers ignore unassigned higher bits:
 
-`Hello.extra` is an open map for arbitrary key/value data, including cellular identifiers such as `imei`, `imsi`, and `iccid`. Unknown keys and nested MessagePack values are preserved. A non-empty map is encoded at index 8; the capabilities bitfield is then always present at index 7, using `0` when there are no capabilities. An empty map is omitted.
+| Capability | Bit | Meaning |
+| --- | --- | --- |
+| `:brotli` | `0x01` | Accepts Brotli-compressed ConfigData |
+| `:gzip` | `0x02` | Accepts gzip-compressed ConfigData |
+| `:heatshrink` | `0x04` | Accepts raw Heatshrink ConfigData and MQTT OTA streams |
+| `:mqtt_ota` | `0x08` | Accepts `MQTTOTARequest` and server-streamed firmware |
+| `:http_ota` | `0x10` | Accepts URL-based `OTARequest` |
+| `:config_json` | `0x20` | Accepts JSON ConfigData |
+| `:config_msgpack` | `0x40` | Accepts MessagePack ConfigData |
+
+An empty list is omitted from the wire, preserving the legacy seven-element body; missing
+capabilities decode as `[]`. Legacy peers with neither ConfigData format bit must be treated as
+JSON-only. Plain ConfigData remains available without a compression capability.
+
+`Hello.extra` is an open map for arbitrary key/value data. Unknown keys and nested MessagePack values
+are preserved. These cellular identifiers are well-known keys; their values are digit strings:
+
+| Key | Conventional shape |
+| --- | --- |
+| `imei` | 15 digits |
+| `imsi` | 14–15 digits |
+| `iccid` | 19–20 digits |
+| `eid` | 32 digits |
+
+These shapes are conventions, not extra validation imposed by `Hello.pack/1`. A non-empty map is
+encoded at index 8; the capabilities bitfield is then always present at index 7, using `0` when there
+are no capabilities. An empty map is omitted. Decoded `datetime` values must be positive Unix
+timestamps; devices with an unset clock may send `1` rather than the invalid `0`. The conventional
+packed firmware `version` is `major*10000 + minor*100 + patch` when the peer uses numeric semantic
+versions.
 
 **Backward compatibility:** A 6-element list without `datetime` is still accepted; `datetime` will be `nil` and `capabilities` will be `[]`. Seven- and eight-element lists without `extra` are also accepted with `extra: %{}`. Missing capabilities decode as `[]`.
 
@@ -128,6 +162,31 @@ Body: MessagePack array with 11 elements in order:
 
 **Backward compatibility:** A 9-element list without `session_id` is still accepted; `session_id` will be `nil`. A 10-element list without `datetime` is still accepted; `datetime` will be `nil`.
 
+`location` values `[0.0, 0.0, accuracy]` conventionally mean “no position” and must not be stored as
+a real fix. `accuracy` is meters; `1000` is eio's default when no estimate is available. A Ping
+`datetime` of `0` means the device clock is unset.
+
+`Ping.extra` remains open, but these keys are well-known. Values are integers and unavailable values
+are omitted:
+
+| Key | Meaning |
+| --- | --- |
+| `bat` | Battery percentage |
+| `mv` | Battery pack millivolts |
+| `ma` | Battery milliamps |
+| `ext` | External power: `1` present, `0` absent |
+| `di` | Digital inputs bitfield: bit 0 = DI1, bit 1 = DI2 |
+| `do` | Digital outputs bitfield: bit 0 = OUT1 driven |
+| `ai1` | Analog input 1 in hundredths of a volt (`1234` = 12.34 V) |
+| `rat` | Mobile technology: `2` GSM, `3` WCDMA, `4` LTE |
+| `mcc` | Mobile country code |
+| `mnc` | Mobile network code |
+| `tac` | Tracking area (LTE) or location area (GSM/WCDMA) |
+| `cid` | Serving cell ID |
+
+eio currently limits itself to 12 `int32` entries with short names; those are implementation limits,
+not additional wire restrictions on the open map.
+
 **WiFi encoding:** Each entry is 7 bytes: MAC address as 6 raw bytes (no colon-separated string), then RSSI as one signed byte. This keeps the payload small so the ping stays within a single frame.
 
 ---
@@ -148,7 +207,30 @@ Body: MessagePack array `[kind, data, datetime, hop]`.
 | Code | Name (Elixir atom) | Description        | `data`                                                  |
 | ---- | ------------------ | ------------------ | ------------------------------------------------------- |
 | 1    | `detection`        | Object detection   | `{"image_id" => <16-byte UUID binary>, "d" => [...]}`   |
-| 2    | `ble_scan`         | BLE Scan           | Free map                                                |
+| 2    | `ble_scan`         | BLE Scan           | Versioned scan map, below                     |
+
+For `:ble_scan`, `data` has this versioned shape:
+
+```elixir
+%{
+  "v" => 1,
+  "w" => window_ms,
+  "n" => devices_observed,
+  "h" => reports_heard_including_repeats,
+  "d" => [
+    [mac_6_byte_binary, address_type, [
+      [kind, rssi_dbm, reads, age_100ms, raw_advertising_binary],
+      [kind, rssi_dbm, reads, age_100ms, company, raw_advertising_binary]
+    ]]
+  ]
+}
+```
+
+`d` contains the device groups included in this Event and can have fewer than `n` entries when the
+sender truncates a scan to fit a frame. `company` is present only when manufacturer data supplies it,
+and always immediately precedes the raw payload. `age_100ms` is age in units of 100 ms. MAC addresses
+and advertising payloads are binary values and need not be UTF-8; Event packing and parsing preserve
+arbitrary nested binaries.
 
 **Backward compatibility:** A 3-element list without `hop` is still accepted; `hop` will be `0`. A 2-element list without `datetime` is still accepted; `datetime` will be `nil` and `hop` will be `0`.
 
@@ -169,7 +251,11 @@ Body: fixed header + raw image data.
 
 **H.264 (`4`):** `data` must be an Annex-B byte stream — NAL units prefixed with a `00 00 01` or `00 00 00 01` start code. `pack/1` rejects other framings (e.g. AVCC/length-prefixed) with `%PPNet.PackError{reason: :not_annex_b}`.
 
-**Backward compatibility:** The v0.1.6 format (without `hop`) is still accepted; `hop` will be `0`. The older format (`id` + `format` + `data` without `datetime`/`data_size`) is still accepted too; `datetime` will be `nil` and `hop` will be `0`.
+**Backward compatibility:** The parser tries these formats in order: (1) v0.1.6 without `hop`,
+(2) the current hop-bearing layout, and (3) the oldest `id + format + data` layout. The first two match
+only when total body length is exactly their fixed prefix (25 or 26 bytes) plus `data_size`; this
+length check disambiguates the layouts. Legacy parses default to `hop: 0`, and the oldest also gets
+`datetime: nil`.
 
 When the encoded image (or any message) exceeds the channel limit, it is sent as chunked messages (types 6 and 7).
 
@@ -219,6 +305,81 @@ Total header body: 11 bytes.
 
 ---
 
+### Type 8 — ChunkedMessageAck
+
+Transport-level ACK/NACK for a chunked transfer. It is distinct from ConfigAck: receiving every byte
+does not prove that the application accepted the reassembled message.
+
+| Field | Type | Bytes |
+| --- | --- | --- |
+| transaction_id | uint32 | 4 |
+| status | uint8 | 1 |
+| missing_chunks_size | uint8 | 1 |
+| missing_chunks | binary | missing_chunks_size |
+| datetime | uint32 (Unix) | 4 |
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| `ok` | 0 | All chunks arrived and reassembled; `missing_chunks` is empty |
+| `incomplete` | 1 | Retransmit the listed chunk indexes |
+| `missing_header` | 2 | Retransmit the ChunkedMessageHeader; `missing_chunks` is empty |
+
+Missing indexes are sorted, deduplicated, encoded as the first index followed by the gaps between
+neighbors, and each value is a little-endian base-128 varint: the high bit marks continuation and the
+low seven bits carry the next least-significant group. The encoded list must fit in the current frame
+limit. Chunk indexes are zero-based.
+
+---
+
+### Type 9 — ConfigData
+
+Bidirectional configuration envelope. The fixed header is 15 bytes, followed by `data_size` bytes.
+All integers are big-endian.
+
+| Field | Type | Bytes | Notes |
+| --- | --- | --- | --- |
+| kind | uint8 | 1 | See kind table |
+| hop | uint8 | 1 | Origin for reports, destination for requests; 0 = board |
+| request_id | uint32 | 4 | Echoed by ConfigAck |
+| format | uint8 | 1 | `0` = JSON, `1` = MessagePack |
+| compression | uint8 | 1 | `0` = none, `1` = Brotli, `2` = gzip, `3` = Heatshrink |
+| datetime | uint32 (Unix) | 4 | Transmission time |
+| data_size | uint24 | 3 | Compressed payload length |
+| data | binary | data_size | Serialized, then compressed payload |
+
+| Kind | Code | Direction | Payload |
+| --- | --- | --- | --- |
+| `schema` | 0 | device → server | JSON Schema map |
+| `full_report` | 1 | device → server | Full configuration map |
+| `partial_report` | 2 | device → server | Partial configuration map |
+| `request_schema` | 3 | server → device | `nil` |
+| `request_full_config` | 4 | server → device | `nil` |
+| `request_partial_config` | 5 | server → device | List of JSON Pointers |
+| `set_config` | 6 | server → device | Versioned JSON Patch envelope |
+
+Heatshrink uses a raw stream with `window_sz2=8` and `lookahead_sz2=4`. See
+[CONTRACT.md](contract.html) for the exact schema/report/patch shapes and status behavior. Use the
+Hello `:config_json` and `:config_msgpack` capabilities to select a format, and the compression
+capabilities to select a codec. A legacy peer advertising neither format bit is JSON-only; JSON with
+no compression is the interoperable baseline.
+
+---
+
+### Type 10 — ConfigAck
+
+Application-level result for ConfigData. The body is nine bytes:
+
+| Field | Type | Bytes |
+| --- | --- | --- |
+| request_id | uint32 | 4 |
+| status | uint8 | 1 |
+| datetime | uint32 (Unix) | 4 |
+
+`request_id` echoes the ConfigData being acknowledged. Status codes are `0` = `ok`, `1` =
+`invalid_patch`, `2` = `conflict`, `3` = `decode_error`, and `4` = `unknown`.
+
+---
+
 ### Type 11 — Document
 
 A file of any format. The content type is a [MIME type](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/MIME_types) (for example `text/plain` or `application/pdf`), not a fixed enum. Body: binary fields in this order.
@@ -243,27 +404,83 @@ A document larger than the frame limit is sent as chunked messages (types 6 and 
 
 ---
 
-### Type 12 — OTARequest
+### Type 12 — OTARequest (HTTP and MQTT)
 
-Sent by the server to the GPS to ask for a firmware update (OTA). The GPS downloads the firmware from `url`, checks it against `sum` and reports with `OTAProgress` (type 13) and `OTAFinish` (type 14), both carrying the same `id`. Body: binary fields in this order.
+Type 12 has two alternative request layouts. Both start with `id(16) | hop(1) | datetime(4) |
+sumtype(1)` and both use OTAProgress/OTAFinish with the same `id`. Select the layout from the peer's
+Hello capabilities: `:http_ota` (`0x10`) for a device that downloads a URL, or `:mqtt_ota` (`0x08`)
+for a device that receives a server-sent stream. Do not send OTA to a peer advertising neither.
 
-| Field    | Type          | Bytes       | Notes                                                                                  |
-| -------- | ------------- | ----------- | -------------------------------------------------------------------------------------- |
-| id       | binary        | 16 (UUIDv4) | Identifies the OTA operation                                                           |
-| hop      | uint8         | 1           | Address of the device that must apply the update on the board's internal bus; 0 = the board itself |
-| datetime | uint32 (Unix) | 4           | Request date                                                                           |
-| sumtype  | uint8         | 1           | Checksum algorithm: `0` = `md5`, `1` = `sha256`, `2` = `sha512`                        |
-| sum      | binary        | 16/32/64    | Raw checksum bytes (not the hex string); the size comes from `sumtype`                 |
-| url_size | uint16        | 2           | Length of `url`, 1–65 535                                                              |
-| url      | string        | url_size    | Firmware download address, UTF-8                                                       |
+#### HTTP OTA — `PPNet.Message.OTARequest`
 
-`sum` has no size field: its size is 16 bytes for `md5`, 32 for `sha256` and 64 for `sha512`.
+The device downloads firmware from `url` and checks it against `sum`.
 
-`pack/1` returns `%PPNet.PackError{reason: :invalid_sumtype}` for a `sumtype` other than `:md5`, `:sha256` or `:sha512`, `reason: :invalid_sum` when `sum` is not a binary with the size of its `sumtype`, `reason: :invalid_url` for an empty, non-UTF-8 or longer than 65 535 bytes `url`, and `reason: :invalid_hop` for an invalid `hop`. `parse/1` returns `%PPNet.ParseError{reason: :unknown_format}` for an unknown `sumtype` code.
+| Field | Type | Bytes | Notes |
+| --- | --- | --- | --- |
+| id | binary | 16 (UUIDv4) | Identifies the OTA operation |
+| hop | uint8 | 1 | Destination on the internal bus; 0 = board |
+| datetime | uint32 (Unix) | 4 | Request date |
+| sumtype | uint8 | 1 | `0` = `md5`, `1` = `sha256`, `2` = `sha512` |
+| sum | binary | 16/32/64 | Raw checksum bytes; size selected by `sumtype` |
+| url_size | uint16 | 2 | Length of `url`, 1–65 535 |
+| url | string | url_size | Firmware download address, UTF-8 |
 
-**Forward compatibility:** `parse/1` ignores bytes after `url`, so new fields can be appended to the end of the body.
+`pack/1` returns `%PPNet.PackError{reason: :invalid_sumtype}` for an unknown algorithm,
+`:invalid_sum` for a checksum of the wrong size, `:invalid_url` for an invalid URL, and
+`:invalid_hop` for an invalid hop. `parse/1` ignores bytes after `url` for forward compatibility. A
+long URL, such as a presigned S3 URL, is sent through chunk types 6 and 7.
 
-A request with a long `url`, such as a presigned S3 url, is sent as chunked messages (types 6 and 7).
+#### MQTT OTA — `PPNet.Message.MQTTOTARequest`
+
+The server sends the firmware stream separately. This request describes the final image and its
+wire representation:
+
+| Field | Type | Bytes | Notes |
+| --- | --- | --- | --- |
+| id | binary | 16 (UUIDv4) | Identifies the OTA operation |
+| hop | uint8 | 1 | Destination on the internal bus; 0 = board |
+| datetime | uint32 (Unix) | 4 | Request date |
+| sumtype | uint8 | 1 | `1` = `crc32`, `2` = `sha256`, `0xFF` = `cancel` |
+| codec | uint8 | 1 | `0` = `raw`, `1` = `heatshrink` |
+| version | uint32 | 4 | Target firmware version, in Hello's packed numeric form |
+| image_size | uint32 | 4 | Final signed image size, positive |
+| wire_size | uint32 | 4 | Server-sent stream size, positive |
+| sum | binary | 4/32 | CRC-32/IEEE (uint32 big-endian) or raw SHA-256 over the final image |
+
+For `:raw`, `wire_size` must equal `image_size`; `:heatshrink` permits different sizes and uses the
+raw 8/4 stream parameters. Normal bodies are 39 bytes for CRC-32 and 67 for SHA-256. Bytes after
+`sum` are ignored on parse for forward compatibility.
+
+A cancel request is exactly the 22-byte prefix through `sumtype=0xFF`, with no codec, sizes, or sum.
+Its struct has `sumtype: :cancel` and `nil` for those variant-only fields.
+
+`pack/1` reports `:invalid_sumtype`, `:invalid_sum`, `:invalid_codec`, `:invalid_version`,
+`:invalid_size`, or `:invalid_hop` for the corresponding validation failure. The normal parse path
+rejects unknown codecs/algorithms, zero sizes, raw size mismatches, and truncated sums with
+`:unknown_format`.
+
+`OTARequest.parse/1` tries the HTTP layout first for backward compatibility and then the MQTT
+layout. `PPNet.parse/1` and chunk reassembly use that dual parser; callers that already know the
+variant may call `MQTTOTARequest.parse/1` directly.
+
+#### MQTT stream envelopes
+
+These payloads travel on the OTA transport topics, not inside additional PPNet frames. Offsets refer
+to the **wire** stream before Heatshrink decoding.
+
+A server `ota` slice is:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| offset | uint32 | Wire-stream offset; strictly increasing |
+| len | uint16 | Data length, 1–4096 |
+| crc | uint32 | CRC-32/IEEE over `data` |
+| data | binary | `len` bytes |
+
+A device `otaack` is `id(16) | next_offset(uint32) | status(uint8)`. `next_offset` is the first wire
+offset not accepted durably; status `0` is OK (including duplicates) and `1` requests retransmission
+from that offset. Raw streams resume at `next_offset`. Heatshrink streams cannot resume mid-decode:
+the device acknowledges offset 0 and the server restarts the complete stream.
 
 ---
 
@@ -294,18 +511,42 @@ Sent by the GPS to the server when a firmware update (OTA) ends, with its result
 | ------------------ | ------------- | ------------------ | ------------------------------------------------------------------------------------- |
 | id                 | binary        | 16 (UUIDv4)        | `id` of the matching `OTARequest`                                                     |
 | hop                | uint8         | 1                  | Address of the device that reports the result on the board's internal bus; 0 = the board itself |
-| success            | uint8         | 1                  | `1` = update applied, `0` = update failed                                             |
+| success            | uint8         | 1                  | `1` = successful terminal stage, `0` = failed or reverted                       |
 | datetime           | uint32 (Unix) | 4                  | End date of the update                                                                |
 | error_message_size | uint8         | 1                  | Length of `error_message`; `0` when there is no message                               |
-| error_message      | string        | error_message_size | Reason of the failure, UTF-8                                                          |
+| error_message      | string        | error_message_size | Optional status or failure detail, UTF-8                                             |
 
 An OTAFinish always fits in a single frame and is never chunked. The fixed fields take 23 bytes, so `error_message` may use what the frame has left: `limit - 11 (frame overhead) - 23`, which is **220 bytes** with the default limit of 254. `PPNet.encode_message(message, limit: n)` lowers the maximum to match a smaller frame.
 
-A `nil` or empty `error_message` is sent as `error_message_size` 0 and parsed back as `nil`.
+A `nil` or empty `error_message` is sent as `error_message_size` 0 and parsed back as `nil`. Despite
+the historical field name, it can also carry successful status detail. Well-known values are `busy`,
+`size`, `digest`, `codec`, `battery`, and `canceled` for refusals/failures, `rebooting` after an MQTT
+image is verified and staged, and `reverted` after a failed swap returns to the old image.
+
+For MQTT OTA, `success=true` with `"rebooting"` does **not** prove the new firmware was applied.
+Deployment requires a later Hello reporting the requested target `version`; a Hello still reporting
+the old version after a revert indicates a failed update. For HTTP OTA, `success=true` means the
+device reports the update applied.
 
 `pack/1` and `pack/2` return `%PPNet.PackError{reason: :invalid_error_message}` when `error_message` is not `nil` or a UTF-8 string, or does not fit in the frame, `reason: :invalid_success` when `success` is not a boolean, and `reason: :invalid_hop` for an invalid `hop`. `parse/1` returns `%PPNet.ParseError{reason: :unknown_format}` for a `success` byte other than 0 or 1.
 
 **Forward compatibility:** `parse/1` ignores bytes after `error_message`, so new fields can be appended to the end of the body.
+
+---
+
+## Versioned interoperability and conformance
+
+The eio C implementation originally pinned its byte-for-byte vectors to pp_net 0.3.0. This repository
+now keeps a current-protocol compatibility suite in `test/eio_compatibility_test.exs` while retaining
+the existing backward-compatibility tests for older bodies. The eio suite covers the exact raw CRC-32
+and Heatshrink/SHA-256 OTA descriptors, cancel, dual type-12 parsing and chunk reassembly, the `0x0C`
+Heatshrink + MQTT-OTA Hello bitfield, and nested non-UTF-8 BLE Event payloads.
+
+When changing a wire format, add a vector for the new version and keep the old-version vector unless
+support is intentionally removed. Compare `ppnet_version` as a semantic version, never as a
+lexicographic string; lexicographic ordering misorders releases such as `0.10.0` and `0.3.0`.
+Capabilities, not the version string alone, determine which OTA and ConfigData variants a peer can
+receive.
 
 ---
 

@@ -12,6 +12,7 @@ defmodule PPNet.Message.ChunkedMessageHeader do
   alias PPNet.Message.Event
   alias PPNet.Message.Hello
   alias PPNet.Message.Image
+  alias PPNet.Message.MQTTOTARequest
   alias PPNet.Message.OTARequest
   alias PPNet.Message.Ping
   alias PPNet.Message.SingleCounter
@@ -29,7 +30,7 @@ defmodule PPNet.Message.ChunkedMessageHeader do
   @config_data_type_code 9
   @document_type_code 11
   @ota_request_type_code 12
-  @valid_message_modules [Hello, SingleCounter, Ping, Event, Image, ConfigData, Document, OTARequest]
+  @valid_message_modules [Hello, SingleCounter, Ping, Event, Image, ConfigData, Document, OTARequest, MQTTOTARequest]
 
   typedstruct do
     @typedoc """
