@@ -16,7 +16,15 @@ defmodule PPNet.Message.Hello do
   @derive Jason.Encoder
   @type_code 1
 
-  @capability_bits [brotli: 0x01, gzip: 0x02, heatshrink: 0x04]
+  @capability_bits [
+    brotli: 0x01,
+    gzip: 0x02,
+    heatshrink: 0x04,
+    mqtt_ota: 0x08,
+    http_ota: 0x10,
+    config_json: 0x20,
+    config_msgpack: 0x40
+  ]
   @capability_masks Map.new(@capability_bits)
 
   defguard is_valid_types(unique_id, board_identifier, version, board_version, boot_id)
@@ -58,10 +66,12 @@ defmodule PPNet.Message.Hello do
     * `board_version` - The version of the board
     * `boot_id` - The boot ID of the board
     * `ppnet_version` - The version of the PPNet library
-    * `datetime` - The timestamp when the hello message was sent
-    * `capabilities` - List of supported compression algorithms: `:brotli`, `:gzip`, and
-      `:heatshrink`. The wire format encodes this list as a bitfield; unassigned bits are ignored.
-    * `extra` - Optional arbitrary key/value data, such as cellular identifiers
+    * `datetime` - The timestamp when the hello message was sent; decoded timestamps must be positive
+    * `capabilities` - Supported ConfigData compression (`:brotli`, `:gzip`, `:heatshrink`), OTA
+      transports (`:mqtt_ota`, `:http_ota`), and ConfigData formats (`:config_json`,
+      `:config_msgpack`). The wire format encodes this list as a bitfield; unassigned bits are ignored.
+    * `extra` - Optional arbitrary key/value data. Well-known cellular keys are `imei`, `imsi`,
+      `iccid`, and `eid`; unknown keys remain permitted
     """
 
     field(:unique_id, String.t(), enforce: true)
@@ -71,7 +81,11 @@ defmodule PPNet.Message.Hello do
     field(:boot_id, non_neg_integer(), enforce: true)
     field(:ppnet_version, String.t())
     field(:datetime, DateTime.t(), enforce: true)
-    field(:capabilities, list(:brotli | :gzip | :heatshrink), default: [])
+
+    field(:capabilities, list(:brotli | :gzip | :heatshrink | :mqtt_ota | :http_ota | :config_json | :config_msgpack),
+      default: []
+    )
+
     field(:extra, %{optional(String.t()) => any()}, default: %{})
   end
 

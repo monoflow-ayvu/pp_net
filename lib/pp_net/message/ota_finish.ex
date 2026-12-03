@@ -4,7 +4,8 @@ defmodule PPNet.Message.OTAFinish do
   a binary representation of an OTAFinish message into this struct.
 
   The GPS sends an OTAFinish to the server when a firmware update requested by an `OTARequest`
-  ends, with its result.
+  ends, with its result. For MQTT OTA, `success: true` with `error_message: "rebooting"` means the
+  image was verified and staged; a later Hello confirms that the requested version was applied.
 
   ## Wire format
 
@@ -47,9 +48,10 @@ defmodule PPNet.Message.OTAFinish do
     ## Fields
 
     * `id` - UUIDv4 of the `OTARequest` this result refers to
-    * `success` - `true` when the update was applied, `false` when it failed
-    * `error_message` - Reason of the failure, a UTF-8 string that fits in what is left of the frame
-      (220 bytes with the default limit of 254). Defaults to `nil`
+    * `success` - Whether the operation reached its successful terminal stage. For MQTT OTA this means
+      the image was verified and staged (`"rebooting"`); a later Hello confirms the applied version
+    * `error_message` - Optional status or failure detail, a UTF-8 string that fits in what is left of
+      the frame (220 bytes with the default limit of 254). Defaults to `nil`
     * `datetime` - Timestamp of the end of the update
     * `hop` - Unsigned 8-bit integer (0–255): the address of the device on the board's internal bus
       that reports the result; 0 (the default) is the board itself

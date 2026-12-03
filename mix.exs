@@ -97,7 +97,7 @@ defmodule PPNet.MixProject do
       links: %{"GitHub" => @source_url},
       maintainers: ["JVMartyns", "Fernando Mumbach"],
       description: "Message protocol with error correction (Reed-Solomon) and framing (COBS)",
-      files: ~w(lib c_src Makefile Makefile.win checksum.exs mix.exs README.md CHANGELOG.md LICENSE VERSION)
+      files: ~w(lib c_src Makefile Makefile.win checksum.exs mix.exs README.md CONTRACT.md CHANGELOG.md LICENSE VERSION)
     }
   end
 
@@ -119,7 +119,7 @@ defmodule PPNet.MixProject do
       source_ref: "v#{@version}",
       source_url: @source_url,
       main: "PPNet",
-      extras: [{"README.md", [title: "README"]}, "CHANGELOG.md", "LICENSE"]
+      extras: [{"README.md", [title: "README"]}, "CONTRACT.md", "CHANGELOG.md", "LICENSE"]
     ]
   end
 end

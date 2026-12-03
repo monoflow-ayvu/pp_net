@@ -1,11 +1,13 @@
 defmodule PPNet.Message.OTARequest do
   @moduledoc """
-  This module defines the `PPNet.Message.OTARequest` struct and provides functions to parse
-  a binary representation of an OTARequest message into this struct.
+  This module defines the URL-based (HTTP OTA) request and provides functions to parse either type-12
+  OTA variant into a struct.
 
-  The server sends an OTARequest to the GPS to ask for a firmware update (OTA). The GPS downloads
-  the firmware from `url` and checks it against `sum`, computed with the `sumtype` algorithm. The
-  GPS then reports with `OTAProgress` and `OTAFinish`, both carrying the same `id`.
+  The server sends this struct to ask the device to download firmware itself from `url` and check it
+  against `sum`. Use `PPNet.Message.MQTTOTARequest` when the server streams firmware instead. This
+  module's `parse/1` tries the URL layout first for backward compatibility, then delegates to the
+  MQTT layout. The device reports either operation with `OTAProgress` and `OTAFinish`, carrying the
+  same `id`.
 
   ## Wire format
 
@@ -29,6 +31,7 @@ defmodule PPNet.Message.OTARequest do
 
   import PPNet.Guards, only: [is_hop: 1]
 
+  alias PPNet.Message.MQTTOTARequest
   alias PPNet.PackError
   alias PPNet.ParseError
 
@@ -152,14 +155,19 @@ defmodule PPNet.Message.OTARequest do
   end
 
   @impl true
-  def parse(payload)
+  def parse(payload) do
+    case parse_http(payload) do
+      {:ok, _message} = ok -> ok
+      {:error, %ParseError{}} -> MQTTOTARequest.parse(payload)
+    end
+  end
 
-  def parse(
-        <<id::binary-size(16)-unit(8), hop::unsigned-integer-size(1)-unit(8),
-          datetime::unsigned-integer-size(4)-unit(8), sumtype_code::unsigned-integer-size(1)-unit(8),
-          sum_and_url::binary>> = payload
-      )
-      when is_map_key(@sumtype_codes_reverse, sumtype_code) do
+  defp parse_http(
+         <<id::binary-size(16)-unit(8), hop::unsigned-integer-size(1)-unit(8),
+           datetime::unsigned-integer-size(4)-unit(8), sumtype_code::unsigned-integer-size(1)-unit(8),
+           sum_and_url::binary>> = payload
+       )
+       when is_map_key(@sumtype_codes_reverse, sumtype_code) do
     sumtype = @sumtype_codes_reverse[sumtype_code]
     sum_size = @sum_sizes[sumtype]
 
@@ -181,7 +189,7 @@ defmodule PPNet.Message.OTARequest do
     end
   end
 
-  def parse(data), do: unknown_format(data)
+  defp parse_http(data), do: unknown_format(data)
 
   defp unknown_format(data) do
     {:error,

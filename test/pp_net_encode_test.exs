@@ -100,9 +100,15 @@ defmodule PpnetEncodeTest do
       for {capabilities, bitfield} <- [
             {[:brotli], 0b001},
             {[:gzip], 0b010},
-            {[:heatshrink], 0b100},
-            {[:brotli, :heatshrink], 0b101},
-            {[:brotli, :gzip, :heatshrink], 0b111}
+            {[:heatshrink], 0x04},
+            {[:mqtt_ota], 0x08},
+            {[:http_ota], 0x10},
+            {[:config_json], 0x20},
+            {[:config_msgpack], 0x40},
+            {[:brotli, :heatshrink], 0x05},
+            {[:brotli, :gzip, :heatshrink], 0x07},
+            {[:heatshrink, :mqtt_ota], 0x0C},
+            {[:brotli, :gzip, :heatshrink, :mqtt_ota, :http_ota, :config_json, :config_msgpack], 0x7F}
           ] do
         capable_message = struct!(message, capabilities: capabilities)
         assert {:ok, packed} = Hello.pack(capable_message)
@@ -614,34 +620,19 @@ defmodule PpnetEncodeTest do
       assert is_binary(packed)
     end
 
-    test "pack/1 returns error when data contains invalid binary" do
-      invalid_binary = <<0xFF, 0xFE>>
+    test "pack/1 accepts nested non-UTF-8 binary values" do
+      invalid_utf8 = <<0xFF, 0xFE>>
+      refute String.valid?(invalid_utf8)
 
-      assert {:error, %PPNet.PackError{}} =
-               Event.pack(%Event{kind: :detection, data: %{"label" => invalid_binary}, datetime: DateTime.utc_now()})
-    end
+      message = %Event{
+        kind: :ble_scan,
+        data: %{"items" => ["valid", invalid_utf8], "nested" => %{"raw" => invalid_utf8}},
+        datetime: DateTime.utc_now()
+      }
 
-    test "pack/1 returns error when nested list contains invalid binary" do
-      invalid_binary = <<0xFF, 0xFE>>
-      refute String.valid?(invalid_binary)
-
-      assert {:error, %PPNet.PackError{}} =
-               Event.pack(%Event{
-                 kind: :detection,
-                 data: %{"items" => ["valid", invalid_binary]},
-                 datetime: DateTime.utc_now()
-               })
-    end
-
-    test "pack/1 returns error when nested map contains invalid binary" do
-      invalid_binary = <<0xFF, 0xFE>>
-
-      assert {:error, %PPNet.PackError{}} =
-               Event.pack(%Event{
-                 kind: :detection,
-                 data: %{"nested" => %{"label" => invalid_binary}},
-                 datetime: DateTime.utc_now()
-               })
+      assert {:ok, packed} = Event.pack(message)
+      assert {:ok, [2, data, _datetime, 0]} = Msgpax.unpack(packed)
+      assert data == message.data
     end
   end
 

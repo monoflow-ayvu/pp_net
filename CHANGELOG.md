@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `PPNet.Message.MQTTOTARequest` for server-streamed OTA alongside the existing URL-based
+  `OTARequest`; both use type 12 and the existing progress, finish, and chunk-reassembly paths
+- Hello capabilities `:mqtt_ota` (`0x08`), `:http_ota` (`0x10`), `:config_json` (`0x20`), and
+  `:config_msgpack` (`0x40`)
+- Wire documentation for chunk/config ACKs and ConfigData, well-known Hello/Ping extra fields, the
+  versioned BLE-scan Event schema, and eio compatibility vectors
+
+### Changed
+
+- `Event.pack/1` accepts nested binary values without requiring UTF-8, allowing raw BLE MAC and
+  advertising payloads to be re-encoded
+- MQTT OTA uses `sumtype` codes `3` (CRC-32) and `4` (SHA-256), deliberately disjoint from HTTP OTA
+  codes `0/1/2`, so extended MQTT bodies cannot be misdecoded as HTTP requests; peers must use these
+  updated codes
+
 ## [0.5.0] - 2026-11-24
 
 ### Added

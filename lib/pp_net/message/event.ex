@@ -27,7 +27,8 @@ defmodule PPNet.Message.Event do
     ## Fields
 
     * `kind` - The kind of event (`:detection` or `:ble_scan`)
-    * `data` - Arbitrary key/value payload associated with the event
+    * `data` - Arbitrary key/value payload associated with the event, including nested raw binaries;
+      `:ble_scan` uses the versioned schema documented in the README
     * `datetime` - Timestamp of the event
     * `hop` - Unsigned 8-bit integer (0–255): the address of the device on the board's internal bus
       that generated the event; 0 (the default) is the board itself
@@ -52,8 +53,6 @@ defmodule PPNet.Message.Event do
 
   def pack(%__MODULE__{kind: kind, data: data, datetime: %DateTime{} = datetime, hop: hop})
       when kind in @valid_event_kinds and is_map(data) do
-    verify_data!(data)
-
     {:ok,
      Msgpax.pack!(
        [@event_kind_to_code[kind], data, DateTime.to_unix(datetime), hop],
@@ -111,18 +110,4 @@ defmodule PPNet.Message.Event do
        data: {:unpacked_body, unpacked_body}
      }}
   end
-
-  defp verify_data!(data) when is_map(data) do
-    Enum.each(data, fn {_k, v} -> verify_data!(v) end)
-  end
-
-  defp verify_data!(data) when is_list(data) do
-    Enum.each(data, &verify_data!/1)
-  end
-
-  defp verify_data!(data) when is_binary(data) do
-    if not String.valid?(data), do: raise("Invalid value: #{inspect(data)}")
-  end
-
-  defp verify_data!(_data), do: :ok
 end

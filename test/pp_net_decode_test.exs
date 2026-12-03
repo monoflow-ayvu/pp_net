@@ -570,8 +570,13 @@ defmodule PPNetTest do
       for {bitfield, capabilities} <- [
             {0b001, [:brotli]},
             {0b010, [:gzip]},
-            {0b100, [:heatshrink]},
-            {0b111, [:brotli, :gzip, :heatshrink]},
+            {0x04, [:heatshrink]},
+            {0x08, [:mqtt_ota]},
+            {0x10, [:http_ota]},
+            {0x20, [:config_json]},
+            {0x40, [:config_msgpack]},
+            {0x0C, [:heatshrink, :mqtt_ota]},
+            {0x7F, [:brotli, :gzip, :heatshrink, :mqtt_ota, :http_ota, :config_json, :config_msgpack]},
             {0x80, []},
             {0x81, [:brotli]}
           ] do
@@ -1211,7 +1216,7 @@ defmodule PPNetTest do
       <<id_hop_and_datetime::binary-size(21), _sumtype, rest::binary>> = packed
 
       assert {:error, %PPNet.ParseError{reason: :unknown_format}} =
-               OTARequest.parse(<<id_hop_and_datetime::binary, 3, rest::binary>>)
+               OTARequest.parse(<<id_hop_and_datetime::binary, 5, rest::binary>>)
     end
   end
 
