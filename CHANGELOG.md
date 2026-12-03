@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
 ### Added
 
 - `PPNet.Message.MQTTOTARequest` for server-streamed OTA alongside the existing URL-based
@@ -189,7 +191,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Chunked message support
 - Protocol encoding and parsing
 
-[Unreleased]: https://github.com/monoflow-ayvu/pp_net/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/monoflow-ayvu/pp_net/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/monoflow-ayvu/pp_net/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/monoflow-ayvu/pp_net/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/monoflow-ayvu/pp_net/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/monoflow-ayvu/pp_net/compare/v0.3.0...v0.4.0
