@@ -116,8 +116,12 @@ defmodule PPNet.Message.MQTTOTARequest do
        })
        when is_binary(id) do
     {:ok,
-     <<UUID.string_to_binary!(id)::binary-size(16), hop, DateTime.to_unix(datetime)::unsigned-integer-size(32),
-       @sumtype_codes.cancel>>}
+     <<
+       UUID.string_to_binary!(id)::binary-size(16)-unit(8),
+       hop::unsigned-integer-size(1)-unit(8),
+       DateTime.to_unix(datetime)::unsigned-integer-size(4)-unit(8),
+       @sumtype_codes[:cancel]::unsigned-integer-size(1)-unit(8)
+     >>}
   end
 
   defp pack_cancel(_message) do
@@ -183,14 +187,14 @@ defmodule PPNet.Message.MQTTOTARequest do
        when is_binary(id) do
     {:ok,
      <<
-       UUID.string_to_binary!(id)::binary-size(16),
-       hop,
-       DateTime.to_unix(datetime)::unsigned-integer-size(32),
-       @sumtype_codes[sumtype],
-       @codec_codes[codec],
-       version::unsigned-integer-size(32),
-       image_size::unsigned-integer-size(32),
-       wire_size::unsigned-integer-size(32),
+       UUID.string_to_binary!(id)::binary-size(16)-unit(8),
+       hop::unsigned-integer-size(1)-unit(8),
+       DateTime.to_unix(datetime)::unsigned-integer-size(4)-unit(8),
+       @sumtype_codes[sumtype]::unsigned-integer-size(1)-unit(8),
+       @codec_codes[codec]::unsigned-integer-size(1)-unit(8),
+       version::unsigned-integer-size(4)-unit(8),
+       image_size::unsigned-integer-size(4)-unit(8),
+       wire_size::unsigned-integer-size(4)-unit(8),
        sum::binary
      >>}
   end
@@ -198,7 +202,10 @@ defmodule PPNet.Message.MQTTOTARequest do
   @impl true
   def parse(payload)
 
-  def parse(<<id::binary-size(16), hop, datetime::unsigned-integer-size(32), 0xFF>>) do
+  def parse(
+        <<id::binary-size(16)-unit(8), hop::unsigned-integer-size(1)-unit(8),
+          datetime::unsigned-integer-size(4)-unit(8), 0xFF::unsigned-integer-size(1)-unit(8)>>
+      ) do
     {:ok,
      %__MODULE__{
        id: UUID.binary_to_string!(id),
@@ -209,9 +216,11 @@ defmodule PPNet.Message.MQTTOTARequest do
   end
 
   def parse(
-        <<id::binary-size(16), hop, datetime::unsigned-integer-size(32), sumtype_code, codec_code,
-          version::unsigned-integer-size(32), image_size::unsigned-integer-size(32),
-          wire_size::unsigned-integer-size(32), rest::binary>> = payload
+        <<id::binary-size(16)-unit(8), hop::unsigned-integer-size(1)-unit(8),
+          datetime::unsigned-integer-size(4)-unit(8), sumtype_code::unsigned-integer-size(1)-unit(8),
+          codec_code::unsigned-integer-size(1)-unit(8), version::unsigned-integer-size(4)-unit(8),
+          image_size::unsigned-integer-size(4)-unit(8), wire_size::unsigned-integer-size(4)-unit(8), rest::binary>> =
+          payload
       )
       when sumtype_code in [1, 2] and codec_code in [0, 1] do
     sumtype = @sumtype_codes_reverse[sumtype_code]
@@ -219,7 +228,7 @@ defmodule PPNet.Message.MQTTOTARequest do
     codec = @codec_codes_reverse[codec_code]
 
     with :ok <- validate_sizes(codec, image_size, wire_size),
-         <<sum::binary-size(sum_size), _future_fields::binary>> <- rest do
+         <<sum::binary-size(sum_size)-unit(8), _future_fields::binary>> <- rest do
       {:ok,
        %__MODULE__{
          id: UUID.binary_to_string!(id),
