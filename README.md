@@ -211,6 +211,11 @@ Body: MessagePack array `[kind, data, datetime, hop]`.
 | 3    | `hop_network_structure`  | HOPNetworkStructure  | Versioned network-snapshot map, below                   |
 | 4    | `microflow_payload`    | MicroflowPayload   | Versioned MicroflowPayload map, below                   |
 
+**JSON encoding:** Event `data` map keys may be strings, atoms, or integers. JSON stringifies atom
+and integer keys. Event JSON encoding rejects distinct keys that collide after stringification—for
+example, `1000` and `"1000"`—including collisions in nested maps, rather than emitting duplicate JSON
+object keys. This check does not change MessagePack encoding.
+
 For `:ble_scan`, `data` has this versioned shape:
 
 ```elixir

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Event JSON encoding rejects string, atom, and integer map keys that collide after JSON key
+  stringification, including nested maps, instead of emitting duplicate object keys
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

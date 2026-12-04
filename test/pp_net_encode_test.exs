@@ -852,6 +852,56 @@ defmodule PpnetEncodeTest do
       assert %{messages: [^message], errors: []} = PPNet.parse(frame)
     end
 
+    test "microflow_payload JSON encoding stringifies integer data keys" do
+      message = %Event{
+        kind: :microflow_payload,
+        data: %{"v" => 1, "m" => 1, "c" => 1.0, 1000 => 42, 1100 => true},
+        datetime: DateTime.from_unix!(1_796_380_800),
+        hop: 0
+      }
+
+      assert %{"kind" => "microflow_payload", "data" => decoded_data} =
+               message
+               |> Jason.encode!()
+               |> Jason.decode!()
+
+      assert decoded_data == %{
+               "v" => 1,
+               "m" => 1,
+               "c" => 1.0,
+               "1000" => 42,
+               "1100" => true
+             }
+    end
+
+    test "microflow_payload JSON encoding rejects string and integer key collisions recursively" do
+      colliding_payloads = [
+        %{"v" => 1, "m" => 1, "c" => 1.0, 1000 => 42, "1000" => "collision"},
+        %{
+          "v" => 1,
+          "m" => 1,
+          "c" => 1.0,
+          1000 => 42,
+          "nested" => %{1000 => "integer", "1000" => "string"}
+        }
+      ]
+
+      for data <- colliding_payloads do
+        message = %Event{
+          kind: :microflow_payload,
+          data: data,
+          datetime: DateTime.from_unix!(1_796_380_800),
+          hop: 0
+        }
+
+        assert {:error, %Jason.EncodeError{message: "duplicate key: 1000"}} = Jason.encode(message)
+
+        assert_raise Jason.EncodeError, "duplicate key: 1000", fn ->
+          Jason.encode!(message)
+        end
+      end
+    end
+
     test "parse/1 returns hop 0 when the struct was built without hop" do
       message = %Event{
         kind: :detection,
