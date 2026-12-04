@@ -136,8 +136,6 @@ defimpl Jason.Encoder, for: PPNet.Message.Event do
       assert_unique_json_keys(value)
       MapSet.put(seen, json_key)
     end)
-
-    :ok
   end
 
   defp assert_unique_json_keys(list) when is_list(list) do
