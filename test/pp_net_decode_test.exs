@@ -1009,6 +1009,18 @@ defmodule PPNetTest do
                Event.parse([2, %{}, datetime, 0])
     end
 
+    test "parse/1 reads kind code 3 as hop_network_structure" do
+      datetime = DateTime.from_unix!(1_796_380_800)
+
+      assert {:ok,
+              %Event{
+                kind: :hop_network_structure,
+                data: %{"v" => 1, "d" => []},
+                datetime: ^datetime,
+                hop: 0
+              }} = Event.parse([3, %{"v" => 1, "d" => []}, 1_796_380_800, 0])
+    end
+
     test "parse/1 with invalid list returns error" do
       # kind code 99 is not a valid event kind
       assert {:error, %PPNet.ParseError{reason: :unknown_format}} =

@@ -197,17 +197,18 @@ Body: MessagePack array `[kind, data, datetime, hop]`.
 
 | Field    | Type            | Notes                                                                                                         |
 | -------- | --------------- | ------------------------------------------------------------------------------------------------------------- |
-| kind     | integer         | 1 = detection, 2 = ble_scan                                                                                   |
+| kind     | integer         | 1 = detection, 2 = ble_scan, 3 = hop_network_structure                                                        |
 | data     | map             | Example payload: `{"image_id" => <16-byte UUID binary>, "d" => [...]}`                                       |
 | datetime | integer         | Unix timestamp (seconds)                                                                                      |
 | hop      | integer (0–255) | Address of the device that generated the event on the board's internal bus; `0` is the board itself          |
 
 **Event kinds:** This table is the source of truth for `kind` codes. A new kind only exists once it has been added here (and to `@event_kind_to_code` in `lib/pp_net/message/event.ex`).
 
-| Code | Name (Elixir atom) | Description        | `data`                                                  |
-| ---- | ------------------ | ------------------ | ------------------------------------------------------- |
-| 1    | `detection`        | Object detection   | `{"image_id" => <16-byte UUID binary>, "d" => [...]}`   |
-| 2    | `ble_scan`         | BLE Scan           | Versioned scan map, below                     |
+| Code | Name (Elixir atom)       | Description         | `data`                                                  |
+| ---- | ------------------------ | ------------------- | ------------------------------------------------------- |
+| 1    | `detection`              | Object detection    | `{"image_id" => <16-byte UUID binary>, "d" => [...]}`   |
+| 2    | `ble_scan`               | BLE Scan            | Versioned scan map, below                               |
+| 3    | `hop_network_structure`  | HOPNetworkStructure | Versioned network-snapshot map, below                   |
 
 For `:ble_scan`, `data` has this versioned shape:
 
@@ -231,6 +232,74 @@ sender truncates a scan to fit a frame. `company` is present only when manufactu
 and always immediately precedes the raw payload. `age_100ms` is age in units of 100 ms. MAC addresses
 and advertising payloads are binary values and need not be UTF-8; Event packing and parsing preserve
 arbitrary nested binaries.
+
+#### HOPNetworkStructure
+
+For `:hop_network_structure`, `data` is a versioned, complete network snapshot with this exact Elixir
+representation:
+
+```elixir
+%{
+  "v" => 1,
+  "d" => [
+    [entry_hop, device_id, metadata_map],
+    ...
+  ]
+}
+```
+
+Its MessagePack wire equivalent inside the existing Event envelope is:
+
+```text
+[3, {"v": 1, "d": [[entry_hop, device_id, {metadata}], ...]}, datetime, 0]
+```
+
+For example, this canonical snapshot contains two peers:
+
+```text
+[3,
+ {"v":1, "d":[
+   [1, "aabbccddeeff", {"fw":10203}],
+   [2, "112233445566", {}]
+ ]},
+ 1796380800,
+ 0]
+```
+
+The fields and snapshot semantics are normative:
+
+- The outer `hop` is `0`: the gateway originated the snapshot.
+- `entry_hop` is the peer's PPNet HOP, derived from its one-based transport peer ID by subtracting
+  one. Transport ID `2` therefore becomes HOP `1`, and transport ID `253` becomes HOP `252`. Only
+  the HOP is transmitted. Valid entry HOPs are integers in `1..252`.
+- `device_id` is the exact remote Hello/server `unique_id` string, with the protocol's maximum of 32
+  characters. Do not hex-decode it, substitute a transport address, or place an enrollment RID in
+  this field. Producers must obtain the identity asynchronously without changing fixed-size
+  enrollment packets, cache it with the peer's current address and enrollment RID, and invalidate
+  that cached identity whenever the RID changes.
+- Every entry is exactly three elements, and its third element is always a map, `%{}` when unused.
+  Top-level `data` is also a map so later fields do not alter the entry tuple. `"v" => 1` versions
+  this Event-kind schema.
+- Each snapshot lists every active peer. `"d" => []` is a valid snapshot meaning no peers remain. A
+  consumer keyed by `(gateway device ID, entry_hop)` replaces its complete previous snapshot for that
+  gateway; producers do not send separate removal entries.
+- Consumers ignore unknown metadata keys. They reject the entire snapshot, without partially applying
+  it, for duplicate entry HOPs, invalid device IDs, or entry HOPs outside `1..252`.
+
+These producer and consumer obligations do not add nested-data validation to `Event.pack/1` or
+`Event.parse/1`. As with the versioned scan Event, the codec continues to accept an opaque map for
+every known kind.
+
+The packed-Event-body size model below excludes the PPNet type byte, Reed-Solomon, COBS, delimiter,
+and chunk overhead. Let `I` be the encoded device-ID size and assume a five-byte uint32 timestamp,
+one-byte entry HOPs (`1..127`), empty metadata maps, and no additional top-level fields:
+
+- For `0 <= N <= 15`, `B(N) = 15 + (3 + I) * N`. Each peer contributes a one-byte tuple header, a
+  one-byte HOP, `I` ID bytes, and a one-byte empty map.
+- At `N = 16`, the device array changes from fixarray to array16 and adds two bytes:
+  `B(16) = 17 + 16 * (3 + I)` under the same assumptions.
+- For an ASCII string of byte length `L <= 31`, `I = 1 + L`; a 32-byte string has `I = 34`. Entry
+  HOPs `128..252` occupy two bytes and therefore require adjusting the per-peer total.
 
 **Backward compatibility:** A 3-element list without `hop` is still accepted; `hop` will be `0`. A 2-element list without `datetime` is still accepted; `datetime` will be `nil` and `hop` will be `0`.
 

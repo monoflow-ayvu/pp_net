@@ -14,8 +14,8 @@ defmodule PPNet.Message.Event do
 
   @derive Jason.Encoder
   @type_code 4
-  @type event_kind :: :detection | :ble_scan
-  @event_kind_to_code %{detection: 1, ble_scan: 2}
+  @type event_kind :: :detection | :ble_scan | :hop_network_structure
+  @event_kind_to_code %{detection: 1, ble_scan: 2, hop_network_structure: 3}
   @code_to_event_kind Map.new(@event_kind_to_code, fn {k, v} -> {v, k} end)
   @valid_event_kind_codes Map.values(@event_kind_to_code)
   @valid_event_kinds Map.keys(@event_kind_to_code)
@@ -26,9 +26,10 @@ defmodule PPNet.Message.Event do
 
     ## Fields
 
-    * `kind` - The kind of event (`:detection` or `:ble_scan`)
+    * `kind` - The kind of event (`:detection`, `:ble_scan`, or `:hop_network_structure` /
+      HOPNetworkStructure)
     * `data` - Arbitrary key/value payload associated with the event, including nested raw binaries;
-      `:ble_scan` uses the versioned schema documented in the README
+      `:ble_scan` and `:hop_network_structure` use the versioned schemas documented in the README
     * `datetime` - Timestamp of the event
     * `hop` - Unsigned 8-bit integer (0–255): the address of the device on the board's internal bus
       that generated the event; 0 (the default) is the board itself

@@ -508,6 +508,86 @@ defmodule PpnetEncodeTest do
       assert {:ok, [2 | _rest]} = Msgpax.unpack(packed)
     end
 
+    test "hop_network_structure uses code 3 and round-trips the canonical snapshot" do
+      data = %{
+        "v" => 1,
+        "d" => [
+          [1, "aabbccddeeff", %{"fw" => 10_203}],
+          [2, "112233445566", %{}]
+        ]
+      }
+
+      message = %Event{
+        kind: :hop_network_structure,
+        data: data,
+        datetime: DateTime.from_unix!(1_796_380_800),
+        hop: 0
+      }
+
+      assert {:ok, packed} = Event.pack(message)
+      assert Msgpax.unpack(packed) == {:ok, [3, data, 1_796_380_800, 0]}
+
+      assert {:ok, frame} = PPNet.encode_message(message)
+      assert is_binary(frame)
+      assert %{messages: [^message], errors: []} = PPNet.parse(frame)
+    end
+
+    test "hop_network_structure preserves identity strings and extension data" do
+      message = %Event{
+        kind: :hop_network_structure,
+        data: %{
+          "v" => 1,
+          "d" => [[1, String.duplicate("u", 32), %{"unknown_metadata" => %{"nested" => true}}]],
+          "future_top_level" => ["preserved", 42]
+        },
+        datetime: DateTime.from_unix!(1_796_380_800),
+        hop: 0
+      }
+
+      assert {:ok, frame} = PPNet.encode_message(message)
+      assert %{messages: [^message], errors: []} = PPNet.parse(frame)
+    end
+
+    test "hop_network_structure matches the size model and reassembles chunked snapshots" do
+      datetime = DateTime.from_unix!(1_796_380_800)
+
+      event = fn count ->
+        entries =
+          Enum.map(1..count//1, fn entry_hop ->
+            device_id =
+              entry_hop
+              |> Integer.to_string()
+              |> String.pad_leading(12, "0")
+
+            [entry_hop, device_id, %{}]
+          end)
+
+        %Event{
+          kind: :hop_network_structure,
+          data: %{"v" => 1, "d" => entries},
+          datetime: datetime,
+          hop: 0
+        }
+      end
+
+      for {count, packed_size} <- [{0, 15}, {15, 255}, {16, 273}] do
+        assert {:ok, packed} = Event.pack(event.(count))
+        assert byte_size(packed) == packed_size
+      end
+
+      message = event.(16)
+      assert {:ok, [_encoded_header | _encoded_chunks] = frames} = PPNet.encode_message(message)
+
+      assert %{messages: [decoded_header | decoded_chunks], errors: []} =
+               frames
+               |> Enum.join()
+               |> PPNet.parse()
+
+      assert decoded_header.message_module == Event
+      assert decoded_header.total_chunks == length(decoded_chunks)
+      assert PPNet.chunked_to_message([decoded_header | decoded_chunks]) == {:ok, message}
+    end
+
     test "parse/1 returns hop 0 when the struct was built without hop" do
       message = %Event{
         kind: :detection,
