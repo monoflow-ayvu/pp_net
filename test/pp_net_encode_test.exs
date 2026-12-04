@@ -588,6 +588,270 @@ defmodule PpnetEncodeTest do
       assert PPNet.chunked_to_message([decoded_header | decoded_chunks]) == {:ok, message}
     end
 
+    test "microflow_payload uses code 4 and round-trips common metadata" do
+      data = %{"v" => 1, "m" => 1, "c" => 1.0, 1000 => 42, 1100 => true}
+
+      message = %Event{
+        kind: :microflow_payload,
+        data: data,
+        datetime: DateTime.from_unix!(1_796_380_800),
+        hop: 0
+      }
+
+      assert {:ok, packed} = Event.pack(message)
+      assert Msgpax.unpack(packed) == {:ok, [4, data, 1_796_380_800, 0]}
+      assert {:ok, frame} = PPNet.encode_message(message)
+      assert is_binary(frame)
+      assert %{messages: [^message], errors: []} = PPNet.parse(frame)
+    end
+
+    test "microflow_payload canonical vectors cover every message type" do
+      datetime = DateTime.from_unix!(1_796_380_800)
+      form_id = <<0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255>>
+
+      event = fn data ->
+        %Event{kind: :microflow_payload, data: data, datetime: datetime, hop: 0}
+      end
+
+      login = %{"v" => 1, "m" => 1, "c" => 1.0, 1000 => 42, 1100 => false}
+
+      logout = %{
+        "v" => 1,
+        "m" => 2,
+        "c" => 1.0,
+        1000 => 42,
+        1100 => 600,
+        1200 => 1,
+        1300 => 10_000
+      }
+
+      submit_header = %{
+        "v" => 1,
+        "m" => 3,
+        "c" => 2.0,
+        1100 => 2,
+        1150 => 42,
+        1201 => form_id,
+        1202 => 7,
+        1210 => 9_223_372_036_854_775_808,
+        1220 => 3,
+        1250 => 12_000,
+        1260 => false
+      }
+
+      embedded_answer = %{
+        120 => 9,
+        1000 => 4,
+        1001 => "Operator note",
+        1002 => "Clear",
+        1003 => false
+      }
+
+      aggregated_submit =
+        submit_header
+        |> Map.delete(1220)
+        |> Map.merge(%{"a" => <<0, 1, 2, 255>>, "q" => [embedded_answer]})
+
+      submit_answer = %{
+        "v" => 1,
+        "m" => 4,
+        "c" => 2.0,
+        100 => 9_223_372_036_854_775_808,
+        110 => 42,
+        120 => 9,
+        1000 => 4,
+        1001 => "Operator note",
+        1002 => "Clear",
+        1003 => false
+      }
+
+      submit_static = %{
+        "v" => 1,
+        "m" => 5,
+        "c" => 2.0,
+        1200 => form_id,
+        1201 => 7,
+        1210 => 9_223_372_036_854_775_808,
+        1230 => <<0, 1, 2, 255>>
+      }
+
+      beacon_page = fn page ->
+        %{
+          "v" => 1,
+          "m" => 6,
+          "c" => 3.0,
+          1 => 88,
+          2 => 2,
+          3 => 5_000,
+          4 => [
+            %{
+              1 => <<0xAA, 0xBB, 0xCC, 0xDD, 0xEE, page>>,
+              2 => 1,
+              3 => -40 - page,
+              4 => 2,
+              5 => 100,
+              6 => <<0xFF, page>>,
+              7 => 76
+            }
+          ]
+        }
+      end
+
+      messages =
+        Enum.map(
+          [
+            login,
+            logout,
+            submit_header,
+            aggregated_submit,
+            submit_answer,
+            submit_static,
+            beacon_page.(1),
+            beacon_page.(2)
+          ],
+          event
+        )
+
+      for message <- messages do
+        assert {:ok, packed} = Event.pack(message)
+        assert Msgpax.unpack(packed) == {:ok, [4, message.data, 1_796_380_800, 0]}
+        assert {:ok, frame} = PPNet.encode_message(message)
+        assert %{messages: [^message], errors: []} = PPNet.parse(frame)
+      end
+    end
+
+    test "microflow_payload preserves a fully populated decoded beacon through chunking" do
+      decoded = %{
+        1 => 120,
+        2 => <<0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 255>>,
+        3 => 4,
+        4 => -4,
+        5 => 1_000,
+        6 => 9,
+        7 => 21.5,
+        8 => 45.25,
+        9 => 100_125.5,
+        10 => 123.5,
+        11 => 3.7,
+        12 => 88.0,
+        13 => [0.1, -0.2, 1.0],
+        14 => 2.5,
+        15 => 50.0,
+        16 => 3.3,
+        17 => 0.02,
+        18 => 12.5,
+        19 => 35.5,
+        20 => 1.2,
+        21 => 0.5,
+        22 => 450.0,
+        23 => 0.1,
+        24 => 0.2,
+        25 => 0.3,
+        26 => 0.4,
+        27 => 2.0,
+        28 => 1.0,
+        29 => 2.5,
+        30 => 10.0,
+        31 => [true, false, true, false],
+        32 => true,
+        33 => false,
+        34 => true,
+        35 => false,
+        36 => true,
+        37 => false,
+        38 => true,
+        39 => false,
+        40 => 10,
+        41 => 11,
+        42 => 12,
+        43 => 13,
+        44 => 14,
+        45 => 15,
+        46 => 16,
+        47 => 17,
+        48 => 18,
+        49 => [19, 20],
+        50 => 2,
+        51 => 1,
+        52 => 0x1234,
+        53 => 0x55,
+        54 => 99,
+        55 => 1_796_380_800,
+        56 => 3,
+        57 => 100_000,
+        58 => 60,
+        59 => "1.2.3",
+        60 => "A1",
+        61 => "beacon",
+        62 => <<1, 2, 255, 4>>,
+        63 => 42,
+        64 => <<1, 255, 3>>,
+        65 => [%{1 => <<1, 2, 255, 4>>, 2 => -60, 3 => 8}, %{1 => <<5, 6, 255, 8>>}],
+        66 => 1,
+        67 => [1.0, 2.0, 3.0],
+        68 => [0.1, 0.2, 0.3],
+        69 => 100.0,
+        70 => true
+      }
+
+      message = %Event{
+        kind: :microflow_payload,
+        data: %{
+          "v" => 1,
+          "m" => 6,
+          "c" => 3.0,
+          1 => 89,
+          2 => 1,
+          3 => 5_000,
+          4 => [
+            %{
+              1 => <<0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF>>,
+              2 => 1,
+              3 => -42,
+              4 => 3,
+              5 => 100,
+              6 => <<0xFF, 0xEE>>,
+              7 => 76,
+              8 => decoded
+            }
+          ]
+        },
+        datetime: DateTime.from_unix!(1_796_380_800),
+        hop: 0
+      }
+
+      assert {:ok, packed} = Event.pack(message)
+      assert byte_size(packed) > 243
+      assert {:ok, [_encoded_header | _encoded_chunks] = frames} = PPNet.encode_message(message)
+
+      assert %{messages: [decoded_header | decoded_chunks], errors: []} =
+               frames
+               |> Enum.join()
+               |> PPNet.parse()
+
+      assert decoded_header.message_module == Event
+      assert PPNet.chunked_to_message([decoded_header | decoded_chunks]) == {:ok, message}
+    end
+
+    test "microflow_payload preserves unknown additive fields and enumeration values" do
+      message = %Event{
+        kind: :microflow_payload,
+        data: %{
+          "v" => 1,
+          "m" => 2,
+          "c" => 4.0,
+          1000 => 42,
+          1200 => 99,
+          9999 => %{"future" => [1, 2, 3]}
+        },
+        datetime: DateTime.from_unix!(1_796_380_800),
+        hop: 0
+      }
+
+      assert {:ok, frame} = PPNet.encode_message(message)
+      assert %{messages: [^message], errors: []} = PPNet.parse(frame)
+    end
+
     test "parse/1 returns hop 0 when the struct was built without hop" do
       message = %Event{
         kind: :detection,

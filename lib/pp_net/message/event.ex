@@ -14,8 +14,8 @@ defmodule PPNet.Message.Event do
 
   @derive Jason.Encoder
   @type_code 4
-  @type event_kind :: :detection | :ble_scan | :hop_network_structure
-  @event_kind_to_code %{detection: 1, ble_scan: 2, hop_network_structure: 3}
+  @type event_kind :: :detection | :ble_scan | :hop_network_structure | :microflow_payload
+  @event_kind_to_code %{detection: 1, ble_scan: 2, hop_network_structure: 3, microflow_payload: 4}
   @code_to_event_kind Map.new(@event_kind_to_code, fn {k, v} -> {v, k} end)
   @valid_event_kind_codes Map.values(@event_kind_to_code)
   @valid_event_kinds Map.keys(@event_kind_to_code)
@@ -26,17 +26,18 @@ defmodule PPNet.Message.Event do
 
     ## Fields
 
-    * `kind` - The kind of event (`:detection`, `:ble_scan`, or `:hop_network_structure` /
-      HOPNetworkStructure)
-    * `data` - Arbitrary key/value payload associated with the event, including nested raw binaries;
-      `:ble_scan` and `:hop_network_structure` use the versioned schemas documented in the README
+    * `kind` - The kind of event (`:detection`, `:ble_scan`, `:hop_network_structure` /
+      HOPNetworkStructure, or `:microflow_payload` / MicroflowPayload)
+    * `data` - Arbitrary key/value payload associated with the event, including integer map keys and
+      nested raw binaries; `:ble_scan`, `:hop_network_structure`, and `:microflow_payload` use the
+      versioned schemas documented in the README
     * `datetime` - Timestamp of the event
     * `hop` - Unsigned 8-bit integer (0–255): the address of the device on the board's internal bus
       that generated the event; 0 (the default) is the board itself
     """
 
     field(:kind, event_kind(), enforce: true)
-    field(:data, %{optional(String.t()) => any()}, enforce: true)
+    field(:data, %{optional(term()) => any()}, enforce: true)
     field(:datetime, DateTime.t(), enforce: true)
     field(:hop, 0..255, default: 0)
   end
