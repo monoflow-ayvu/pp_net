@@ -12,10 +12,10 @@ defmodule PPNet.Message.Event do
   alias PPNet.PackError
   alias PPNet.ParseError
 
-  @derive Jason.Encoder
   @type_code 4
-  @type event_kind :: :detection | :ble_scan
-  @event_kind_to_code %{detection: 1, ble_scan: 2}
+  @type event_kind :: :detection | :ble_scan | :hop_network_structure | :microflow_payload
+  @type event_data_key :: String.t() | atom() | integer()
+  @event_kind_to_code %{detection: 1, ble_scan: 2, hop_network_structure: 3, microflow_payload: 4}
   @code_to_event_kind Map.new(@event_kind_to_code, fn {k, v} -> {v, k} end)
   @valid_event_kind_codes Map.values(@event_kind_to_code)
   @valid_event_kinds Map.keys(@event_kind_to_code)
@@ -26,16 +26,18 @@ defmodule PPNet.Message.Event do
 
     ## Fields
 
-    * `kind` - The kind of event (`:detection` or `:ble_scan`)
-    * `data` - Arbitrary key/value payload associated with the event, including nested raw binaries;
-      `:ble_scan` uses the versioned schema documented in the README
+    * `kind` - The kind of event (`:detection`, `:ble_scan`, `:hop_network_structure` /
+      HOPNetworkStructure, or `:microflow_payload` / MicroflowPayload)
+    * `data` - Arbitrary key/value payload with string, atom, or integer map keys, including nested
+      raw binaries; `:ble_scan`, `:hop_network_structure`, and `:microflow_payload` use the versioned
+      schemas documented in the README
     * `datetime` - Timestamp of the event
     * `hop` - Unsigned 8-bit integer (0–255): the address of the device on the board's internal bus
       that generated the event; 0 (the default) is the board itself
     """
 
     field(:kind, event_kind(), enforce: true)
-    field(:data, %{optional(String.t()) => any()}, enforce: true)
+    field(:data, %{optional(event_data_key()) => any()}, enforce: true)
     field(:datetime, DateTime.t(), enforce: true)
     field(:hop, 0..255, default: 0)
   end
@@ -110,4 +112,39 @@ defmodule PPNet.Message.Event do
        data: {:unpacked_body, unpacked_body}
      }}
   end
+end
+
+defimpl Jason.Encoder, for: PPNet.Message.Event do
+  def encode(event, opts) do
+    assert_unique_json_keys(event.data)
+
+    event
+    |> Map.from_struct()
+    |> Jason.Encode.map(opts)
+  end
+
+  defp assert_unique_json_keys(%_{} = _struct), do: :ok
+
+  defp assert_unique_json_keys(map) when is_map(map) do
+    Enum.reduce(map, MapSet.new(), fn {key, value}, seen ->
+      json_key = json_key(key)
+
+      if MapSet.member?(seen, json_key) do
+        throw(Jason.EncodeError.new({:duplicate_key, json_key}))
+      end
+
+      assert_unique_json_keys(value)
+      MapSet.put(seen, json_key)
+    end)
+  end
+
+  defp assert_unique_json_keys(list) when is_list(list) do
+    Enum.each(list, &assert_unique_json_keys/1)
+  end
+
+  defp assert_unique_json_keys(_value), do: :ok
+
+  defp json_key(key) when is_binary(key), do: key
+  defp json_key(key) when is_atom(key), do: Atom.to_string(key)
+  defp json_key(key), do: String.Chars.to_string(key)
 end
