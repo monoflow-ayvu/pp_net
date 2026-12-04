@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-04
+
+### Added
+
+- `HOPNetworkStructure` (`:hop_network_structure`, Event kind `3`) and `MicroflowPayload`
+  (`:microflow_payload`, Event kind `4`) event kinds, with their versioned wire schemas documented
+  in the README
+- Event `data` maps accept string, atom, and integer keys, including nested values
+
 ### Fixed
 
 - Event JSON encoding rejects string, atom, and integer map keys that collide after JSON key
@@ -196,7 +205,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Chunked message support
 - Protocol encoding and parsing
 
-[Unreleased]: https://github.com/monoflow-ayvu/pp_net/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/monoflow-ayvu/pp_net/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/monoflow-ayvu/pp_net/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/monoflow-ayvu/pp_net/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/monoflow-ayvu/pp_net/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/monoflow-ayvu/pp_net/compare/v0.4.0...v0.4.1
