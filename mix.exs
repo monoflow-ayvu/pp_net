@@ -68,7 +68,7 @@ defmodule PPNet.MixProject do
       {:brotli, "~> 0.3.3"},
       {:elixir_make, "~> 0.9.0", runtime: false},
       {:cc_precompiler, "~> 0.1.11", runtime: false},
-      {:jsv, "~> 0.28.0"},
+      {:jsv, "~> 0.29.0"},
       {:nimble_options, "~> 1.1"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:quokka, "~> 2.11", only: [:dev, :test], runtime: false},
